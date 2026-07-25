@@ -1,0 +1,58 @@
+ELGÉLIO BARBER SHOP — PROJETO RESGATADO
+========================================
+
+Este pacote contém o projeto completo e corrigido.
+
+O que foi restaurado
+---------------------
+- Marca e cabeçalho do site.
+- Login da equipe.
+- Navegação do painel.
+- Painel com dados e atualizações do Supabase em tempo real.
+- Cadastro e remoção de barbeiros.
+- Galeria pública e gerenciador de fotos.
+- Integração da tela /agendar com os barbeiros e serviços reais do Supabase.
+
+IMPORTANTE
+----------
+- O arquivo .env.local não está neste ZIP, pois ele contém suas chaves.
+- Não execute o schema SQL novamente.
+- Não copie somente as pastas app ou components sobre o projeto antigo.
+
+Troca segura no Windows
+-----------------------
+1. Pare o servidor no VS Code com Ctrl + C.
+2. Feche o VS Code.
+3. Na Área de Trabalho, renomeie a pasta antiga:
+
+   elgelio-barber-shop
+
+   para:
+
+   elgelio-barber-shop-backup
+
+4. Extraia este ZIP na Área de Trabalho.
+5. Renomeie a pasta extraída:
+
+   elgelio-barber-shop-corrigido
+
+   para:
+
+   elgelio-barber-shop
+
+6. Copie o arquivo .env.local da pasta de backup para a pasta nova.
+7. Abra a pasta nova no VS Code.
+8. No terminal, execute:
+
+   npm install
+   npm run dev
+
+9. Abra:
+
+   http://localhost:3000/agendar
+
+Na escolha do profissional devem aparecer os barbeiros ativos cadastrados no
+Supabase.
+
+Guarde a pasta elgelio-barber-shop-backup até confirmar que o site, o login,
+a equipe e o agendamento estão funcionando.

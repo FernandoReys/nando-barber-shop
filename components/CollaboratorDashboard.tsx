@@ -1,0 +1,635 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  createDemoAppointments,
+  revenueByDay as demoRevenue,
+} from "@/lib/demo-data";
+import { formatCurrency } from "@/lib/format";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import type { Appointment, AppointmentStatus } from "@/lib/types";
+
+type ServiceRelation = {
+  name: string;
+};
+
+type ProfileRelation = {
+  full_name: string;
+};
+
+type BarberRelation = {
+  profiles: ProfileRelation | ProfileRelation[];
+};
+
+type AppointmentRow = {
+  id: string;
+  customer_name: string;
+  customer_phone: string;
+  barber_id: string;
+  service_id: string;
+  starts_at: string;
+  status: AppointmentStatus;
+  payment_status: Appointment["paymentStatus"];
+  total_price: number | string;
+  services: ServiceRelation | ServiceRelation[];
+  barbers: BarberRelation | BarberRelation[];
+};
+
+type DashboardProfile = {
+  name: string;
+  role: "barber" | "owner";
+  avatar: string;
+};
+
+const fallbackAvatar = "/images/barber-placeholder.webp";
+
+function firstRelation<T>(relation: T | T[] | null | undefined) {
+  return Array.isArray(relation) ? relation[0] : relation;
+}
+
+function startOfDay(date: Date) {
+  const result = new Date(date);
+  result.setHours(0, 0, 0, 0);
+  return result;
+}
+
+function addDays(date: Date, amount: number) {
+  const result = new Date(date);
+  result.setDate(result.getDate() + amount);
+  return result;
+}
+
+function localDateKey(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
+function statusLabel(status: AppointmentStatus) {
+  return {
+    pending: "Pendente",
+    confirmed: "Confirmado",
+    completed: "Concluído",
+    canceled: "Cancelado",
+  }[status];
+}
+
+function mapAppointment(row: AppointmentRow): Appointment {
+  const service = firstRelation(row.services);
+  const barber = firstRelation(row.barbers);
+  const barberProfile = firstRelation(barber?.profiles);
+
+  return {
+    id: row.id,
+    customerName: row.customer_name,
+    customerPhone: row.customer_phone,
+    barberId: row.barber_id,
+    barberName: barberProfile?.full_name || "Profissional",
+    serviceId: row.service_id,
+    serviceName: service?.name || "Serviço",
+    startsAt: row.starts_at,
+    status: row.status,
+    paymentStatus: row.payment_status,
+    price: Number(row.total_price),
+  };
+}
+
+export function CollaboratorDashboard() {
+  const router = useRouter();
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [profile, setProfile] = useState<DashboardProfile>({
+    name: "Equipe Elgélio",
+    role: "owner",
+    avatar: fallbackAvatar,
+  });
+  const [loading, setLoading] = useState(true);
+  const [connected, setConnected] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+  const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
+
+  const loadDashboard = useCallback(async () => {
+    const supabase = getSupabaseBrowserClient();
+
+    if (!supabase) {
+      setAppointments(createDemoAppointments());
+      setProfile({
+        name: "Elgélio",
+        role: "owner",
+        avatar: "/images/barber-elgelio.webp",
+      });
+      setDemoMode(true);
+      setConnected(false);
+      setLoading(false);
+      return;
+    }
+
+    setDemoMode(false);
+    setError("");
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      router.replace("/login");
+      return;
+    }
+
+    const { data: profileData, error: profileError } = await supabase
+      .from("profiles")
+      .select("full_name, role, avatar_url, active")
+      .eq("id", user.id)
+      .single();
+
+    if (
+      profileError ||
+      !profileData ||
+      !profileData.active ||
+      !["barber", "owner"].includes(profileData.role)
+    ) {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return;
+    }
+
+    const currentRole = profileData.role as "barber" | "owner";
+    setProfile({
+      name: profileData.full_name,
+      role: currentRole,
+      avatar: profileData.avatar_url || fallbackAvatar,
+    });
+
+    let barberId = "";
+    if (currentRole === "barber") {
+      const { data: barber } = await supabase
+        .from("barbers")
+        .select("id")
+        .eq("profile_id", user.id)
+        .eq("active", true)
+        .single();
+      barberId = barber?.id || "";
+
+      if (!barberId) {
+        setError("Seu perfil ainda não possui uma agenda ativa.");
+        setAppointments([]);
+        setLoading(false);
+        return;
+      }
+    }
+
+    const today = startOfDay(new Date());
+    const rangeStart = addDays(today, -6);
+    const rangeEnd = addDays(today, 15);
+
+    let appointmentQuery = supabase
+      .from("appointments")
+      .select(
+        `
+          id,
+          customer_name,
+          customer_phone,
+          barber_id,
+          service_id,
+          starts_at,
+          status,
+          payment_status,
+          total_price,
+          services (
+            name
+          ),
+          barbers (
+            profiles (
+              full_name
+            )
+          )
+        `,
+      )
+      .gte("starts_at", rangeStart.toISOString())
+      .lt("starts_at", rangeEnd.toISOString())
+      .order("starts_at", { ascending: true });
+
+    if (barberId) appointmentQuery = appointmentQuery.eq("barber_id", barberId);
+
+    const { data, error: appointmentsError } = await appointmentQuery;
+    if (appointmentsError) {
+      console.error(appointmentsError);
+      setError("Não foi possível carregar a agenda.");
+      setAppointments([]);
+    } else {
+      setAppointments(
+        ((data ?? []) as unknown as AppointmentRow[]).map(mapAppointment),
+      );
+    }
+    setLoading(false);
+  }, [router]);
+
+  useEffect(() => {
+    const initialLoad = window.setTimeout(() => void loadDashboard(), 0);
+
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      return () => window.clearTimeout(initialLoad);
+    }
+
+    const channel = supabase
+      .channel("panel-appointments")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "appointments" },
+        () => void loadDashboard(),
+      )
+      .subscribe((status) => setConnected(status === "SUBSCRIBED"));
+
+    return () => {
+      window.clearTimeout(initialLoad);
+      void supabase.removeChannel(channel);
+    };
+  }, [loadDashboard]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 3200);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const dashboardData = useMemo(() => {
+    const now = new Date();
+    const todayKey = localDateKey(now);
+    const activeToday = appointments.filter(
+      (appointment) =>
+        localDateKey(new Date(appointment.startsAt)) === todayKey &&
+        appointment.status !== "canceled",
+    );
+    const nextAppointment = appointments
+      .filter(
+        (appointment) =>
+          new Date(appointment.startsAt).getTime() >= now.getTime() &&
+          ["pending", "confirmed"].includes(appointment.status),
+      )
+      .sort(
+        (first, second) =>
+          new Date(first.startsAt).getTime() -
+          new Date(second.startsAt).getTime(),
+      )[0];
+    const revenueToday = activeToday
+      .filter((appointment) => appointment.paymentStatus === "paid")
+      .reduce((total, appointment) => total + appointment.price, 0);
+    const pendingToday = activeToday.filter(
+      (appointment) => appointment.status === "pending",
+    ).length;
+
+    const chart = Array.from({ length: 7 }, (_, index) => {
+      const date = addDays(startOfDay(now), index - 6);
+      const key = localDateKey(date);
+      const value = appointments
+        .filter(
+          (appointment) =>
+            localDateKey(new Date(appointment.startsAt)) === key &&
+            appointment.paymentStatus === "paid" &&
+            appointment.status !== "canceled",
+        )
+        .reduce((total, appointment) => total + appointment.price, 0);
+      const label = new Intl.DateTimeFormat("pt-BR", {
+        weekday: "short",
+      })
+        .format(date)
+        .replace(".", "");
+      return {
+        label: label.charAt(0).toUpperCase() + label.slice(1),
+        value,
+      };
+    });
+
+    return {
+      activeToday,
+      nextAppointment,
+      revenueToday,
+      pendingToday,
+      chart: demoMode ? demoRevenue : chart,
+    };
+  }, [appointments, demoMode]);
+
+  const chartTotal = dashboardData.chart.reduce(
+    (total, day) => total + day.value,
+    0,
+  );
+  const chartMax = Math.max(
+    1,
+    ...dashboardData.chart.map((day) => day.value),
+  );
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
+  const todayLabel = new Intl.DateTimeFormat("pt-BR", {
+    weekday: "long",
+    day: "2-digit",
+    month: "long",
+  }).format(new Date());
+
+  async function updateStatus(
+    appointmentId: string,
+    status: AppointmentStatus,
+  ) {
+    setError("");
+    const supabase = getSupabaseBrowserClient();
+
+    if (!supabase) {
+      setAppointments((current) =>
+        current.map((appointment) =>
+          appointment.id === appointmentId
+            ? { ...appointment, status }
+            : appointment,
+        ),
+      );
+      setToast(`Agendamento marcado como ${statusLabel(status).toLowerCase()}.`);
+      return;
+    }
+
+    const { error: updateError } = await supabase
+      .from("appointments")
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq("id", appointmentId);
+
+    if (updateError) {
+      setError("Não foi possível atualizar o agendamento.");
+      return;
+    }
+
+    setAppointments((current) =>
+      current.map((appointment) =>
+        appointment.id === appointmentId
+          ? { ...appointment, status }
+          : appointment,
+      ),
+    );
+    setToast(`Agendamento marcado como ${statusLabel(status).toLowerCase()}.`);
+  }
+
+  if (loading) {
+    return (
+      <section className="dashboard-content">
+        <div className="dashboard-card panel-state">Carregando painel...</div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="dashboard-content">
+      <header className="dashboard-header">
+        <div>
+          <p>{todayLabel}</p>
+          <h1>
+            {greeting}, {profile.name}.
+          </h1>
+        </div>
+        <div className="dashboard-user">
+          <span
+            className={`connection-dot ${connected ? "is-live" : ""}`}
+            title={connected ? "Atualização em tempo real ativa" : "Conectando"}
+          />
+          <div>
+            <strong>{profile.name}</strong>
+            <small>
+              {profile.role === "owner"
+                ? "Painel do proprietário"
+                : "Painel do barbeiro"}
+            </small>
+          </div>
+          <img src={profile.avatar} alt={`Foto de ${profile.name}`} />
+        </div>
+      </header>
+
+      {error && (
+        <p className="panel-message panel-message--error" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className="metric-grid">
+        <article>
+          <span>Agenda de hoje</span>
+          <strong>{dashboardData.activeToday.length}</strong>
+          <small>
+            <i className="up">↑</i>{" "}
+            {
+              dashboardData.activeToday.filter(
+                (appointment) => appointment.status === "confirmed",
+              ).length
+            }{" "}
+            confirmados
+          </small>
+        </article>
+        <article>
+          <span>Faturamento hoje</span>
+          <strong>{formatCurrency(dashboardData.revenueToday)}</strong>
+          <small>
+            <i className="up">↑</i>{" "}
+            {
+              dashboardData.activeToday.filter(
+                (appointment) => appointment.paymentStatus === "paid",
+              ).length
+            }{" "}
+            pagamentos recebidos
+          </small>
+        </article>
+        <article>
+          <span>Próximo horário</span>
+          <strong>
+            {dashboardData.nextAppointment
+              ? formatTime(dashboardData.nextAppointment.startsAt)
+              : "Livre"}
+          </strong>
+          <small>
+            {dashboardData.nextAppointment?.customerName ||
+              "Nenhum atendimento próximo"}
+          </small>
+        </article>
+        <article>
+          <span>Aguardando resposta</span>
+          <strong>{dashboardData.pendingToday}</strong>
+          <small>
+            <i className={dashboardData.pendingToday ? "warn" : "up"}>•</i>{" "}
+            {dashboardData.pendingToday ? "Requer atenção" : "Tudo certo"}
+          </small>
+        </article>
+      </div>
+
+      <div className="dashboard-grid">
+        <article className="dashboard-card">
+          <div className="card-heading">
+            <div>
+              <p>Desempenho</p>
+              <h2>Faturamento</h2>
+            </div>
+            <select aria-label="Período do gráfico" defaultValue="week">
+              <option value="week">Últimos 7 dias</option>
+            </select>
+          </div>
+          <div className="chart-total">
+            <strong>{formatCurrency(chartTotal)}</strong>
+            <span>{demoMode ? "Modo demonstração" : "Pagamentos reais"}</span>
+          </div>
+          <div className="bar-chart">
+            {dashboardData.chart.map((day) => (
+              <div className="bar-chart__column" key={day.label}>
+                <span>{formatCurrency(day.value)}</span>
+                <div>
+                  <i
+                    style={{
+                      height: `${Math.max(
+                        day.value > 0 ? 9 : 0,
+                        (day.value / chartMax) * 100,
+                      )}%`,
+                    }}
+                  />
+                </div>
+                <small>{day.label}</small>
+              </div>
+            ))}
+          </div>
+        </article>
+
+        <article className="dashboard-card next-card">
+          <div className="card-heading">
+            <div>
+              <p>Em seguida</p>
+              <h2>Próximo cliente</h2>
+            </div>
+            <span className="live-pill">
+              <i /> Ao vivo
+            </span>
+          </div>
+
+          {dashboardData.nextAppointment ? (
+            <>
+              <div className="next-time">
+                <strong>
+                  {formatTime(dashboardData.nextAppointment.startsAt)}
+                </strong>
+                <span>Hoje</span>
+              </div>
+              <div className="next-client">
+                <span>
+                  {dashboardData.nextAppointment.customerName
+                    .charAt(0)
+                    .toUpperCase()}
+                </span>
+                <div>
+                  <strong>
+                    {dashboardData.nextAppointment.customerName}
+                  </strong>
+                  <small>
+                    {dashboardData.nextAppointment.serviceName} ·{" "}
+                    {dashboardData.nextAppointment.barberName}
+                  </small>
+                </div>
+              </div>
+              <a
+                className="button button--whatsapp"
+                href={`https://wa.me/${dashboardData.nextAppointment.customerPhone.replace(/\D/g, "")}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Chamar no WhatsApp
+              </a>
+            </>
+          ) : (
+            <div className="empty-state">Nenhum atendimento próximo.</div>
+          )}
+        </article>
+      </div>
+
+      <article className="dashboard-card agenda-card" id="agenda">
+        <div className="card-heading">
+          <div>
+            <p>Agenda ao vivo</p>
+            <h2>Atendimentos de hoje</h2>
+          </div>
+          <button type="button" onClick={() => void loadDashboard()}>
+            Atualizar
+          </button>
+        </div>
+
+        {dashboardData.activeToday.length === 0 ? (
+          <div className="empty-state dashboard-empty">
+            Nenhum agendamento para hoje.
+          </div>
+        ) : (
+          <div className="appointment-list">
+            {dashboardData.activeToday.map((appointment) => (
+              <div className="appointment-row" key={appointment.id}>
+                <time dateTime={appointment.startsAt}>
+                  {formatTime(appointment.startsAt)}
+                </time>
+                <span className="client-avatar">
+                  {appointment.customerName.charAt(0).toUpperCase()}
+                </span>
+                <div className="appointment-client">
+                  <strong>{appointment.customerName}</strong>
+                  <small>{appointment.customerPhone}</small>
+                </div>
+                <div className="appointment-service">
+                  <strong>{appointment.serviceName}</strong>
+                  <small>{appointment.barberName}</small>
+                </div>
+                <span className={`status status--${appointment.status}`}>
+                  {statusLabel(appointment.status)}
+                </span>
+                <div className="appointment-actions">
+                  {appointment.status === "pending" && (
+                    <button
+                      className="confirm-action"
+                      type="button"
+                      onClick={() =>
+                        void updateStatus(appointment.id, "confirmed")
+                      }
+                    >
+                      Confirmar
+                    </button>
+                  )}
+                  {appointment.status === "confirmed" && (
+                    <button
+                      className="confirm-action"
+                      type="button"
+                      onClick={() =>
+                        void updateStatus(appointment.id, "completed")
+                      }
+                    >
+                      Concluir
+                    </button>
+                  )}
+                  {!["completed", "canceled"].includes(appointment.status) && (
+                    <button
+                      className="cancel-action"
+                      type="button"
+                      onClick={() =>
+                        void updateStatus(appointment.id, "canceled")
+                      }
+                    >
+                      Cancelar
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </article>
+
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </section>
+  );
+}
