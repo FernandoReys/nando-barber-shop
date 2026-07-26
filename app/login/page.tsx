@@ -12,7 +12,7 @@ export default function LoginPage() {
           <h2>Sua barbearia<br /><em>sob controle.</em></h2>
           <p>Agenda, clientes e faturamento atualizados em um só lugar.</p>
         </div>
-        <small>Elgélio Barber Shop · Painel seguro</small>
+        <small>nando Barber Shop · Painel seguro</small>
       </section>
       <section className="login-content">
         <Link className="login-back" href="/">← Voltar ao site</Link>

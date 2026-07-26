@@ -46,8 +46,9 @@ function normalizeSupabaseUrl(
   }
 }
 
-function normalizeSupabaseKey(
+function normalizeKey(
   value: string | undefined,
+  possiblePrefixes: string[] = [],
 ): string | null {
   if (!value) {
     return null;
@@ -56,11 +57,6 @@ function normalizeSupabaseKey(
   let key = value
     .trim()
     .replace(/^["']|["']$/g, "");
-
-  const possiblePrefixes = [
-    "SUPABASE_SERVICE_ROLE_KEY=",
-    "SUPABASE_SECRET_KEY=",
-  ];
 
   for (const prefix of possiblePrefixes) {
     if (key.includes(prefix)) {
@@ -74,13 +70,48 @@ function normalizeSupabaseKey(
   return key.trim() || null;
 }
 
+function getAuthorizationToken(
+  value?: string | Request,
+): string | null {
+  if (!value) {
+    return null;
+  }
+
+  if (typeof value === "string") {
+    return value
+      .trim()
+      .replace(/^Bearer\s+/i, "") || null;
+  }
+
+  const authorization =
+    value.headers.get("authorization");
+
+  if (!authorization) {
+    return null;
+  }
+
+  return authorization
+    .trim()
+    .replace(/^Bearer\s+/i, "") || null;
+}
+
+/**
+ * Cliente administrativo.
+ *
+ * Use apenas em rotas do servidor.
+ * Possui acesso privilegiado ao banco.
+ */
 export function getSupabaseAdmin(): SupabaseClient | null {
   const supabaseUrl = normalizeSupabaseUrl(
     process.env.NEXT_PUBLIC_SUPABASE_URL,
   );
 
-  const serviceKey = normalizeSupabaseKey(
+  const serviceKey = normalizeKey(
     process.env.SUPABASE_SERVICE_ROLE_KEY,
+    [
+      "SUPABASE_SERVICE_ROLE_KEY=",
+      "SUPABASE_SECRET_KEY=",
+    ],
   );
 
   if (!supabaseUrl || !serviceKey) {
@@ -110,4 +141,67 @@ export function getSupabaseAdmin(): SupabaseClient | null {
   }
 
   return adminClient;
+}
+
+/**
+ * Cliente autenticado com o token do usuário.
+ *
+ * Aceita:
+ * - um objeto Request;
+ * - um access token;
+ * - ou nenhum argumento.
+ */
+export function getSupabaseAuthClient(
+  requestOrAccessToken?: Request | string,
+): SupabaseClient | null {
+  const supabaseUrl = normalizeSupabaseUrl(
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+  );
+
+  const anonKey = normalizeKey(
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    [
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY=",
+      "SUPABASE_ANON_KEY=",
+    ],
+  );
+
+  if (!supabaseUrl || !anonKey) {
+    console.error(
+      "Supabase autenticado não configurado corretamente.",
+      {
+        hasValidUrl: Boolean(supabaseUrl),
+        hasAnonKey: Boolean(anonKey),
+      },
+    );
+
+    return null;
+  }
+
+  const accessToken = getAuthorizationToken(
+    requestOrAccessToken,
+  );
+
+  return createClient(
+    supabaseUrl,
+    anonKey,
+    {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+        detectSessionInUrl: false,
+      },
+
+      ...(accessToken
+        ? {
+            global: {
+              headers: {
+                Authorization:
+                  `Bearer ${accessToken}`,
+              },
+            },
+          }
+        : {}),
+    },
+  );
 }

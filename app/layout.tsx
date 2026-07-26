@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Elgélio Barber Shop | Agendamento online",
+  title: "nando Barber Shop | Agendamento online",
   description:
     "Escolha seu barbeiro, selecione o serviço e agende seu horário em poucos passos.",
   other: {

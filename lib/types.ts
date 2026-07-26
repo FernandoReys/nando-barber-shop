@@ -33,6 +33,7 @@ export type Service = {
   description: string;
   duration: number;
   price: number;
+  image?: string;
 };
 
 export type Appointment = {

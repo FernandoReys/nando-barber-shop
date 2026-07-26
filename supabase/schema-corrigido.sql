@@ -1,4 +1,4 @@
--- Elgélio Barber Shop — PostgreSQL / Supabase
+-- Nando Barber Shop Barber Shop — PostgreSQL / Supabase
 -- Execute este arquivo no SQL Editor de um projeto Supabase novo.
 
 create extension if not exists "pgcrypto";
@@ -108,7 +108,7 @@ insert into public.services (id, name, description, duration_minutes, price)
 values
   ('corte', 'Corte', 'Consulta, corte e finalização', 40, 45),
   ('barba', 'Barba', 'Toalha quente, desenho e acabamento', 30, 35),
-  ('combo', 'Corte + barba', 'Experiência completa Elgélio', 70, 70),
+  ('combo', 'Corte + barba', 'Experiência completa Nando Barber Shop', 70, 70),
   ('pezinho', 'Acabamento', 'Contorno, pezinho e navalha', 20, 25)
 on conflict (id) do update set
   name = excluded.name,

@@ -1,4 +1,4 @@
-ELGÉLIO BARBER SHOP — PROJETO RESGATADO
+Nando Barber Shop BARBER SHOP — PROJETO RESGATADO
 ========================================
 
 Este pacote contém o projeto completo e corrigido.
@@ -25,20 +25,20 @@ Troca segura no Windows
 2. Feche o VS Code.
 3. Na Área de Trabalho, renomeie a pasta antiga:
 
-   elgelio-barber-shop
+   nando-barber-shop
 
    para:
 
-   elgelio-barber-shop-backup
+   nando-barber-shop-backup
 
 4. Extraia este ZIP na Área de Trabalho.
 5. Renomeie a pasta extraída:
 
-   elgelio-barber-shop-corrigido
+   nando-barber-shop-corrigido
 
    para:
 
-   elgelio-barber-shop
+   nando-barber-shop
 
 6. Copie o arquivo .env.local da pasta de backup para a pasta nova.
 7. Abra a pasta nova no VS Code.
@@ -54,5 +54,5 @@ Troca segura no Windows
 Na escolha do profissional devem aparecer os barbeiros ativos cadastrados no
 Supabase.
 
-Guarde a pasta elgelio-barber-shop-backup até confirmar que o site, o login,
+Guarde a pasta nando-barber-shop-backup até confirmar que o site, o login,
 a equipe e o agendamento estão funcionando.

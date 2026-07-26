@@ -107,7 +107,7 @@ export function CollaboratorDashboard() {
   const router = useRouter();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [profile, setProfile] = useState<DashboardProfile>({
-    name: "Equipe Elgélio",
+    name: "Equipe nando",
     role: "owner",
     avatar: fallbackAvatar,
   });
@@ -123,7 +123,7 @@ export function CollaboratorDashboard() {
     if (!supabase) {
       setAppointments(createDemoAppointments());
       setProfile({
-        name: "Elgélio",
+        name: "nando",
         role: "owner",
         avatar: "/images/barber-elgelio.webp",
       });
