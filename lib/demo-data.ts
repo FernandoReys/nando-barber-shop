@@ -153,85 +153,18 @@ export const demoGallery: GalleryItem[] = [
   },
 ];
 
-const at = (hours: number, minutes: number) =>
-  `2026-07-22T${String(hours).padStart(2, "0")}:${String(
-    minutes,
-  ).padStart(2, "0")}:00-03:00`;
+/*
+ * Não existem mais agendamentos falsos neste arquivo.
+ * A agenda deve ser preenchida somente com dados reais vindos do Supabase.
+ */
+export const demoAppointments: Appointment[] = [];
 
-export const demoAppointments: Appointment[] = [
-  {
-    id: "apt-01",
-    customerName: "Lucas Andrade",
-    customerPhone: "(21) 99981-2040",
-    barberId: "nando",
-    barberName: "Nando",
-    serviceId: "corte-barba",
-    serviceName: "Corte + Barba",
-    startsAt: at(10, 30),
-    status: "confirmed",
-    paymentStatus: "paid",
-    price: 60,
-  },
-  {
-    id: "apt-02",
-    customerName: "Bruno Costa",
-    customerPhone: "(21) 98822-7160",
-    barberId: "nando",
-    barberName: "Nando",
-    serviceId: "corte-americano",
-    serviceName: "Corte Americano",
-    startsAt: at(11, 30),
-    status: "confirmed",
-    paymentStatus: "pending",
-    price: 45,
-  },
-  {
-    id: "apt-03",
-    customerName: "Caio Ribeiro",
-    customerPhone: "(21) 99740-1134",
-    barberId: "nando",
-    barberName: "Nando",
-    serviceId: "barba",
-    serviceName: "Barba",
-    startsAt: at(14, 0),
-    status: "pending",
-    paymentStatus: "pending",
-    price: 25,
-  },
-  {
-    id: "apt-04",
-    customerName: "Mateus Silva",
-    customerPhone: "(21) 99112-8302",
-    barberId: "nando",
-    barberName: "Nando",
-    serviceId: "degrade",
-    serviceName: "Degradê",
-    startsAt: at(16, 0),
-    status: "confirmed",
-    paymentStatus: "paid",
-    price: 45,
-  },
-];
-
-export function createDemoAppointments(reference = new Date()) {
-  return demoAppointments.map((appointment) => {
-    const original = new Date(appointment.startsAt);
-
-    const startsAt = new Date(
-      reference.getFullYear(),
-      reference.getMonth(),
-      reference.getDate(),
-      original.getHours(),
-      original.getMinutes(),
-      0,
-      0,
-    );
-
-    return {
-      ...appointment,
-      startsAt: startsAt.toISOString(),
-    };
-  });
+/*
+ * Mantida para não quebrar páginas que ainda importam essa função.
+ * Ela não cria mais clientes ou horários fictícios.
+ */
+export function createDemoAppointments(_reference = new Date()): Appointment[] {
+  return [];
 }
 
 export const revenueByDay = [
