@@ -3,10 +3,10 @@ import type { Appointment, Barber, GalleryItem, Service } from "./types";
 export const barbers: Barber[] = [
   {
     id: "nando",
-    name: "Nando Barber Shop",
+    name: "Nando",
     specialty: "Cortes masculinos, barba e luzes",
     bio: "Especialista em cortes modernos, degradê, barba e transformação visual.",
-    image: "/imagens/degrade.jpg",
+    image: "/imagens/nando.jpg",
     rating: 5,
     available: true,
     nextSlot: "09:00",
