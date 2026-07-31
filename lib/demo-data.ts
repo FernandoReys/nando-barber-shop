@@ -1,4 +1,9 @@
-import type { Appointment, Barber, GalleryItem, Service } from "./types";
+import type {
+  Appointment,
+  Barber,
+  GalleryItem,
+  Service,
+} from "./types";
 
 export const barbers: Barber[] = [
   {
@@ -7,7 +12,7 @@ export const barbers: Barber[] = [
     specialty: "Cortes masculinos, barba e luzes",
     bio: "Especialista em cortes modernos, degradê, barba e transformação visual.",
     image: "/imagens/nando.jpg",
-    rating: 5,
+    rating: 0,
     available: true,
     nextSlot: "09:00",
   },
@@ -20,7 +25,7 @@ export const services: Service[] = [
     description: "Corte clássico e elegante.",
     duration: 40,
     price: 40,
-    image: "/imagens/corte social.jpg",
+    image: "/imagens/corte-social.jpg",
   },
   {
     id: "corte-americano",
@@ -28,7 +33,7 @@ export const services: Service[] = [
     description: "Estilo moderno com acabamento impecável.",
     duration: 45,
     price: 45,
-    image: "/imagens/corte americano.jpg",
+    image: "/imagens/corte-americano.jpg",
   },
   {
     id: "degrade",
@@ -52,7 +57,7 @@ export const services: Service[] = [
     description: "Transformação completa com luzes.",
     duration: 120,
     price: 150,
-    image: "/imagens/corte com luzes.jpg",
+    image: "/imagens/corte-com-luzes.jpg",
   },
   {
     id: "corte-barba",
@@ -109,7 +114,7 @@ export const demoGallery: GalleryItem[] = [
   {
     id: "gallery-01",
     barberId: "nando",
-    barberName: "Nando Barber Shop",
+    barberName: "Nando",
     caption: "Degradê baixo com acabamento na navalha",
     imageUrl: "/imagens/degrade.jpg",
     createdAt: "2026-07-22T13:00:00-03:00",
@@ -117,7 +122,7 @@ export const demoGallery: GalleryItem[] = [
   {
     id: "gallery-02",
     barberId: "nando",
-    barberName: "Nando Barber Shop",
+    barberName: "Nando",
     caption: "Barba desenhada e alinhamento completo",
     imageUrl: "/imagens/barba.jpg",
     createdAt: "2026-07-21T16:30:00-03:00",
@@ -125,31 +130,33 @@ export const demoGallery: GalleryItem[] = [
   {
     id: "gallery-03",
     barberId: "nando",
-    barberName: "Nando Barber Shop",
+    barberName: "Nando",
     caption: "Corte social moderno",
-    imageUrl: "/imagens/corte social.jpg",
+    imageUrl: "/imagens/corte-social.jpg",
     createdAt: "2026-07-20T11:15:00-03:00",
   },
   {
     id: "gallery-04",
     barberId: "nando",
-    barberName: "Nando Barber Shop",
+    barberName: "Nando",
     caption: "Corte americano com acabamento",
-    imageUrl: "/imagens/corte americano.jpg",
+    imageUrl: "/imagens/corte-americano.jpg",
     createdAt: "2026-07-19T14:10:00-03:00",
   },
   {
     id: "gallery-05",
     barberId: "nando",
-    barberName: "Nando Barber Shop",
+    barberName: "Nando",
     caption: "Corte com luzes",
-    imageUrl: "/imagens/corte com luzes.jpg",
+    imageUrl: "/imagens/corte-com-luzes.jpg",
     createdAt: "2026-07-18T17:45:00-03:00",
   },
 ];
 
 const at = (hours: number, minutes: number) =>
-  `2026-07-22T${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:00-03:00`;
+  `2026-07-22T${String(hours).padStart(2, "0")}:${String(
+    minutes,
+  ).padStart(2, "0")}:00-03:00`;
 
 export const demoAppointments: Appointment[] = [
   {
@@ -157,7 +164,7 @@ export const demoAppointments: Appointment[] = [
     customerName: "Lucas Andrade",
     customerPhone: "(21) 99981-2040",
     barberId: "nando",
-    barberName: "Nando Barber Shop",
+    barberName: "Nando",
     serviceId: "corte-barba",
     serviceName: "Corte + Barba",
     startsAt: at(10, 30),
@@ -170,7 +177,7 @@ export const demoAppointments: Appointment[] = [
     customerName: "Bruno Costa",
     customerPhone: "(21) 98822-7160",
     barberId: "nando",
-    barberName: "Nando Barber Shop",
+    barberName: "Nando",
     serviceId: "corte-americano",
     serviceName: "Corte Americano",
     startsAt: at(11, 30),
@@ -183,7 +190,7 @@ export const demoAppointments: Appointment[] = [
     customerName: "Caio Ribeiro",
     customerPhone: "(21) 99740-1134",
     barberId: "nando",
-    barberName: "Nando Barber Shop",
+    barberName: "Nando",
     serviceId: "barba",
     serviceName: "Barba",
     startsAt: at(14, 0),
@@ -196,7 +203,7 @@ export const demoAppointments: Appointment[] = [
     customerName: "Mateus Silva",
     customerPhone: "(21) 99112-8302",
     barberId: "nando",
-    barberName: "Nando Barber Shop",
+    barberName: "Nando",
     serviceId: "degrade",
     serviceName: "Degradê",
     startsAt: at(16, 0),

@@ -2,14 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { timeSlots } from "@/lib/demo-data";
 import { formatCurrency } from "@/lib/format";
-import { DEPOSIT_AMOUNT_BRL } from "@/lib/payment-constants";
 
 type Contact = {
   name: string;
   phone: string;
-  email: string;
 };
 
 type ServiceOption = {
@@ -33,11 +30,18 @@ type BookingOptionsResponse = {
   error?: string;
 };
 
-const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
-  weekday: "short",
-  day: "2-digit",
-  month: "short",
+const monthFormatter = new Intl.DateTimeFormat("pt-BR", {
+  month: "long",
+  year: "numeric",
 });
+
+const selectedDateFormatter = new Intl.DateTimeFormat("pt-BR", {
+  weekday: "long",
+  day: "2-digit",
+  month: "long",
+});
+
+const weekDays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
 const fallbackAvatar =
   "data:image/svg+xml;charset=UTF-8," +
@@ -54,21 +58,109 @@ function toLocalIsoDate(date: Date) {
   return localDate.toISOString().slice(0, 10);
 }
 
-function buildDates() {
-  return Array.from({ length: 7 }, (_, index) => {
-    const date = new Date();
-    date.setHours(12, 0, 0, 0);
-    date.setDate(date.getDate() + index);
+function startOfDay(date: Date) {
+  const normalized = new Date(date);
+  normalized.setHours(0, 0, 0, 0);
+  return normalized;
+}
+
+function addMonths(date: Date, amount: number) {
+  return new Date(date.getFullYear(), date.getMonth() + amount, 1);
+}
+
+
+function getBusinessHours(date: Date) {
+  const day = date.getDay();
+
+  if (day === 1) {
+    return null;
+  }
+
+  if (day === 0) {
+    return { openingMinutes: 9 * 60, closingMinutes: 14 * 60 };
+  }
+
+  return { openingMinutes: 9 * 60, closingMinutes: 22 * 60 };
+}
+
+function findNextOpenDate(reference: Date) {
+  const candidate = startOfDay(reference);
+
+  while (!getBusinessHours(candidate)) {
+    candidate.setDate(candidate.getDate() + 1);
+  }
+
+  return candidate;
+}
+
+function formatTime(totalMinutes: number) {
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+function buildAvailableTimeSlots(
+  isoDate: string,
+  now: Date,
+  serviceDuration = 30,
+) {
+  const selectedDate = new Date(`${isoDate}T12:00:00`);
+  const businessHours = getBusinessHours(selectedDate);
+
+  if (!businessHours) {
+    return [];
+  }
+
+  const todayIso = toLocalIsoDate(now);
+  const isToday = isoDate === todayIso;
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const slots: string[] = [];
+
+  for (
+    let slotMinutes = businessHours.openingMinutes;
+    slotMinutes + serviceDuration <= businessHours.closingMinutes;
+    slotMinutes += 30
+  ) {
+    if (isToday && slotMinutes <= currentMinutes) {
+      continue;
+    }
+
+    slots.push(formatTime(slotMinutes));
+  }
+
+  return slots;
+}
+
+function buildCalendarDays(month: Date) {
+  const firstDay = new Date(month.getFullYear(), month.getMonth(), 1);
+  const calendarStart = new Date(firstDay);
+  calendarStart.setDate(firstDay.getDate() - firstDay.getDay());
+
+  return Array.from({ length: 42 }, (_, index) => {
+    const current = new Date(calendarStart);
+    current.setDate(calendarStart.getDate() + index);
+    current.setHours(12, 0, 0, 0);
 
     return {
-      iso: toLocalIsoDate(date),
-      label: index === 0 ? "Hoje" : dateFormatter.format(date).replace(".", ""),
+      date: current,
+      iso: toLocalIsoDate(current),
+      day: current.getDate(),
+      isCurrentMonth: current.getMonth() === month.getMonth(),
     };
   });
 }
 
 export function BookingWizard() {
-  const dates = useMemo(() => buildDates(), []);
+  const today = useMemo(() => startOfDay(new Date()), []);
+  const initialOpenDate = useMemo(() => findNextOpenDate(today), [today]);
+  const [now, setNow] = useState(() => new Date());
+  const [calendarMonth, setCalendarMonth] = useState(
+    () => new Date(initialOpenDate.getFullYear(), initialOpenDate.getMonth(), 1),
+  );
+  const calendarDays = useMemo(
+    () => buildCalendarDays(calendarMonth),
+    [calendarMonth],
+  );
   const [step, setStep] = useState(1);
   const [services, setServices] = useState<ServiceOption[]>([]);
   const [barbers, setBarbers] = useState<BarberOption[]>([]);
@@ -77,16 +169,22 @@ export function BookingWizard() {
   const [reloadOptions, setReloadOptions] = useState(0);
   const [serviceId, setServiceId] = useState("");
   const [barberId, setBarberId] = useState("");
-  const [date, setDate] = useState(dates[0].iso);
+  const [date, setDate] = useState(() => toLocalIsoDate(initialOpenDate));
   const [time, setTime] = useState("");
   const [contact, setContact] = useState<Contact>({
     name: "",
     phone: "",
-    email: "",
   });
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [appointmentId, setAppointmentId] = useState("");
+
+  useEffect(() => {
+    const updateClock = () => setNow(new Date());
+    const timer = window.setInterval(updateClock, 30_000);
+
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -145,6 +243,21 @@ export function BookingWizard() {
 
   const selectedService = services.find((service) => service.id === serviceId);
   const selectedBarber = barbers.find((barber) => barber.id === barberId);
+  const availableTimeSlots = useMemo(
+    () =>
+      buildAvailableTimeSlots(
+        date,
+        now,
+        selectedService?.duration ?? 30,
+      ),
+    [date, now, selectedService?.duration],
+  );
+
+  useEffect(() => {
+    if (time && !availableTimeSlots.includes(time)) {
+      setTime("");
+    }
+  }, [availableTimeSlots, time]);
   const canContinue =
     (step === 1 && Boolean(serviceId)) ||
     (step === 2 && Boolean(barberId)) ||
@@ -163,7 +276,6 @@ export function BookingWizard() {
         body: JSON.stringify({
           customerName: contact.name.trim(),
           customerPhone: contact.phone.trim(),
-          customerEmail: contact.email.trim(),
           barberId,
           serviceId,
           startsAt,
@@ -188,43 +300,8 @@ export function BookingWizard() {
     }
   }
 
-  async function payNow() {
-    setLoading(true);
-
-    try {
-      const response = await fetch("/api/payments/create-preference", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          appointmentId,
-          email: contact.email,
-        }),
-      });
-      const data = (await response.json()) as {
-        checkoutUrl?: string;
-        error?: string;
-      };
-
-      if (!response.ok) {
-        throw new Error(data.error || "Não foi possível preparar o pagamento.");
-      }
-
-      if (data.checkoutUrl) {
-        window.location.assign(data.checkoutUrl);
-      } else {
-        alert(
-          "Pagamento demonstrativo preparado. Adicione a chave do Mercado Pago para ativar o checkout.",
-        );
-      }
-    } catch (error) {
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível preparar o pagamento.",
-      );
-    } finally {
-      setLoading(false);
-    }
+  function closeSuccessMessage() {
+    window.location.assign("/");
   }
 
   if (success) {
@@ -256,23 +333,20 @@ export function BookingWizard() {
             <strong>{formatCurrency(selectedService?.price || 0)}</strong>
           </div>
         </div>
-        <p className="summary-note">
-          Para garantir seu horário, pedimos um sinal de{" "}
-          <strong>{formatCurrency(DEPOSIT_AMOUNT_BRL)}</strong>, pago agora
-          pelo Mercado Pago. O restante ({formatCurrency(
-            Math.max((selectedService?.price || 0) - DEPOSIT_AMOUNT_BRL, 0),
-          )}) é pago direto na barbearia, no dia do atendimento.
-        </p>
+        <div className="success-message" role="status">
+          <strong>Seu horário foi reservado com sucesso.</strong>
+          <p>
+            A confirmação será enviada para o WhatsApp informado. O pagamento
+            online ainda está em configuração e não será cobrado neste momento.
+          </p>
+        </div>
         <div className="success-actions">
           <button
             className="button button--gold"
             type="button"
-            onClick={payNow}
-            disabled={loading}
+            onClick={closeSuccessMessage}
           >
-            {loading
-              ? "Preparando..."
-              : `Pagar sinal de ${formatCurrency(DEPOSIT_AMOUNT_BRL)}`}
+            Concluir
           </button>
           <Link className="button button--outline-dark" href="/">
             Voltar ao início
@@ -284,7 +358,8 @@ export function BookingWizard() {
   }
 
   return (
-    <div className="booking-layout">
+    <>
+      <div className="booking-layout">
       <section className="booking-panel">
         <div className="booking-heading">
           <p className="eyebrow eyebrow--dark">
@@ -416,34 +491,117 @@ export function BookingWizard() {
           {step === 3 && (
             <div>
               <h2>Escolha a data e o horário</h2>
-              <div className="date-strip">
-                {dates.map((item) => (
+              <div className="modern-calendar">
+                <div className="modern-calendar__header">
                   <button
-                    className={date === item.iso ? "is-selected" : ""}
                     type="button"
-                    key={item.iso}
-                    onClick={() => {
-                      setDate(item.iso);
-                      setTime("");
-                    }}
+                    className="modern-calendar__nav"
+                    onClick={() =>
+                      setCalendarMonth((current) => addMonths(current, -1))
+                    }
+                    disabled={
+                      calendarMonth.getFullYear() === today.getFullYear() &&
+                      calendarMonth.getMonth() === today.getMonth()
+                    }
+                    aria-label="Mês anterior"
                   >
-                    {item.label}
+                    ‹
                   </button>
-                ))}
-              </div>
-              <p className="slot-label">Horários disponíveis</p>
-              <div className="time-grid">
-                {timeSlots.map((slot) => (
+
+                  <div>
+                    <strong>
+                      {monthFormatter.format(calendarMonth)}
+                    </strong>
+                    <small>Selecione o melhor dia para você</small>
+                  </div>
+
                   <button
-                    className={time === slot ? "is-selected" : ""}
-                    key={slot}
                     type="button"
-                    onClick={() => setTime(slot)}
+                    className="modern-calendar__nav"
+                    onClick={() =>
+                      setCalendarMonth((current) => addMonths(current, 1))
+                    }
+                    aria-label="Próximo mês"
                   >
-                    {slot}
+                    ›
                   </button>
-                ))}
+                </div>
+
+                <div className="modern-calendar__weekdays" aria-hidden="true">
+                  {weekDays.map((weekDay) => (
+                    <span key={weekDay}>{weekDay}</span>
+                  ))}
+                </div>
+
+                <div className="modern-calendar__days">
+                  {calendarDays.map((item) => {
+                    const disabled =
+                      startOfDay(item.date).getTime() < today.getTime() ||
+                      !getBusinessHours(item.date);
+                    const selected = date === item.iso;
+                    const isToday = item.iso === toLocalIsoDate(today);
+
+                    return (
+                      <button
+                        key={item.iso}
+                        type="button"
+                        className={[
+                          "modern-calendar__day",
+                          !item.isCurrentMonth ? "is-outside" : "",
+                          selected ? "is-selected" : "",
+                          isToday ? "is-today" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        disabled={disabled}
+                        onClick={() => {
+                          setDate(item.iso);
+                          setTime("");
+                        }}
+                        aria-label={selectedDateFormatter.format(item.date)}
+                        aria-pressed={selected}
+                      >
+                        <span>{item.day}</span>
+                        {isToday && <small>Hoje</small>}
+                        {item.date.getDay() === 1 && <small>Folga</small>}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+
+              <div className="selected-date-banner">
+                <span>Data selecionada</span>
+                <strong>
+                  {selectedDateFormatter.format(
+                    new Date(`${date}T12:00:00`),
+                  )}
+                </strong>
+              </div>
+
+              <p className="slot-label">Horários disponíveis em tempo real</p>
+              {availableTimeSlots.length > 0 ? (
+                <div className="time-grid">
+                  {availableTimeSlots.map((slot) => (
+                    <button
+                      className={time === slot ? "is-selected" : ""}
+                      key={slot}
+                      type="button"
+                      onClick={() => setTime(slot)}
+                    >
+                      {slot}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="booking-no-slots" role="status">
+                  <strong>Nenhum horário disponível neste dia.</strong>
+                  <span>Escolha outra data no calendário.</span>
+                </div>
+              )}
+              <p className="booking-hours-note">
+                Terça a sábado: 09h às 22h · Domingo: 09h às 14h · Segunda: folga
+              </p>
             </div>
           )}
 
@@ -458,36 +616,35 @@ export function BookingWizard() {
                     onChange={(event) =>
                       setContact({ ...contact, name: event.target.value })
                     }
-                    placeholder="Seu nome"
+                    placeholder="Seu nome completo"
+                    autoComplete="name"
+                    required
                   />
                 </label>
-                <label className="field">
+
+                <label className="field field--full">
                   <span>WhatsApp *</span>
                   <input
                     value={contact.phone}
                     onChange={(event) =>
                       setContact({ ...contact, phone: event.target.value })
                     }
-                    placeholder="(21) 99999-9999"
+                    placeholder="(11) 99999-9999"
                     inputMode="tel"
-                  />
-                </label>
-                <label className="field">
-                  <span>E-mail</span>
-                  <input
-                    value={contact.email}
-                    onChange={(event) =>
-                      setContact({ ...contact, email: event.target.value })
-                    }
-                    placeholder="voce@email.com"
-                    inputMode="email"
+                    autoComplete="tel"
+                    maxLength={15}
+                    required
                   />
                 </label>
               </div>
-              <label className="consent">
-                <input type="checkbox" defaultChecked /> Quero receber a
-                confirmação e lembretes no WhatsApp.
-              </label>
+
+              <div className="consent" role="note">
+                <span aria-hidden="true">📲</span>
+                <span>
+                  Você receberá a confirmação e os lembretes do agendamento
+                  diretamente pelo WhatsApp.
+                </span>
+              </div>
             </div>
           )}
         </div>
@@ -569,11 +726,246 @@ export function BookingWizard() {
           <strong>{formatCurrency(selectedService?.price || 0)}</strong>
         </div>
         <p className="summary-note">
-          Após confirmar, você paga um sinal de{" "}
-          <strong>{formatCurrency(DEPOSIT_AMOUNT_BRL)}</strong> pelo Mercado
-          Pago para garantir o horário. O restante é pago na barbearia.
+          Após confirmar, a barbearia entrará em contato pelo WhatsApp para
+          validar o horário. O pagamento online será disponibilizado em breve.
         </p>
       </aside>
-    </div>
+      </div>
+
+      <style jsx>{`
+        .modern-calendar {
+          margin-top: 1.25rem;
+          padding: 1rem;
+          border: 1px solid rgba(17, 17, 17, 0.12);
+          border-radius: 22px;
+          background: #ffffff;
+          box-shadow: 0 18px 45px rgba(17, 17, 17, 0.07);
+        }
+
+        .modern-calendar__header {
+          display: grid;
+          grid-template-columns: 44px 1fr 44px;
+          align-items: center;
+          gap: 0.75rem;
+          margin-bottom: 1rem;
+        }
+
+        .modern-calendar__header div {
+          display: grid;
+          gap: 0.2rem;
+          text-align: center;
+        }
+
+        .modern-calendar__header strong {
+          text-transform: capitalize;
+          font-size: 1.05rem;
+        }
+
+        .modern-calendar__header small {
+          color: #6b6b6b;
+          font-size: 0.75rem;
+        }
+
+        .modern-calendar__nav {
+          width: 44px;
+          height: 44px;
+          border: 1px solid rgba(17, 17, 17, 0.12);
+          border-radius: 14px;
+          background: #f7f4ed;
+          color: #111111;
+          font-size: 1.8rem;
+          line-height: 1;
+          cursor: pointer;
+          transition: transform 160ms ease, background 160ms ease;
+        }
+
+        .modern-calendar__nav:hover:not(:disabled) {
+          transform: translateY(-2px);
+          background: #ead9af;
+        }
+
+        .modern-calendar__nav:disabled {
+          opacity: 0.35;
+          cursor: not-allowed;
+        }
+
+        .modern-calendar__weekdays,
+        .modern-calendar__days {
+          display: grid;
+          grid-template-columns: repeat(7, minmax(0, 1fr));
+          gap: 0.4rem;
+        }
+
+        .modern-calendar__weekdays {
+          margin-bottom: 0.45rem;
+        }
+
+        .modern-calendar__weekdays span {
+          padding: 0.35rem 0;
+          color: #777;
+          text-align: center;
+          font-size: 0.72rem;
+          font-weight: 700;
+          text-transform: uppercase;
+        }
+
+        .modern-calendar__day {
+          position: relative;
+          min-height: 58px;
+          display: grid;
+          place-content: center;
+          gap: 0.1rem;
+          border: 1px solid transparent;
+          border-radius: 14px;
+          background: #f8f8f8;
+          color: #171717;
+          cursor: pointer;
+          transition: transform 150ms ease, border-color 150ms ease,
+            background 150ms ease;
+        }
+
+        .modern-calendar__day:hover:not(:disabled) {
+          transform: translateY(-2px);
+          border-color: #c89b3c;
+          background: #fff9ec;
+        }
+
+        .modern-calendar__day.is-outside {
+          opacity: 0.36;
+        }
+
+        .modern-calendar__day.is-today {
+          border-color: rgba(200, 155, 60, 0.55);
+        }
+
+        .modern-calendar__day.is-selected {
+          border-color: #171717;
+          background: #171717;
+          color: #ffffff;
+          box-shadow: 0 8px 18px rgba(17, 17, 17, 0.2);
+        }
+
+        .modern-calendar__day:disabled {
+          opacity: 0.25;
+          cursor: not-allowed;
+          text-decoration: line-through;
+        }
+
+        .modern-calendar__day span {
+          font-size: 0.95rem;
+          font-weight: 800;
+        }
+
+        .modern-calendar__day small {
+          color: #a9791e;
+          font-size: 0.55rem;
+          font-weight: 800;
+          text-transform: uppercase;
+        }
+
+        .modern-calendar__day.is-selected small {
+          color: #e7c876;
+        }
+
+        .selected-date-banner {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 1rem;
+          margin: 1rem 0;
+          padding: 0.85rem 1rem;
+          border-radius: 15px;
+          background: #f2ead7;
+        }
+
+        .selected-date-banner span {
+          color: #6c5a35;
+          font-size: 0.78rem;
+        }
+
+        .selected-date-banner strong {
+          text-align: right;
+          text-transform: capitalize;
+          font-size: 0.88rem;
+        }
+        .success-message {
+          display: grid;
+          gap: 0.45rem;
+          margin: 1.5rem 0;
+          padding: 1rem 1.1rem;
+          border: 1px solid rgba(7, 73, 57, 0.18);
+          border-radius: 16px;
+          background: rgba(7, 73, 57, 0.06);
+          text-align: left;
+        }
+
+        .success-message strong {
+          color: #074939;
+          font-size: 0.95rem;
+        }
+
+        .success-message p {
+          margin: 0;
+          color: rgba(23, 23, 23, 0.72);
+          line-height: 1.55;
+        }
+
+
+        @media (max-width: 640px) {
+          .modern-calendar {
+            padding: 0.75rem;
+            border-radius: 18px;
+          }
+
+          .modern-calendar__weekdays,
+          .modern-calendar__days {
+            gap: 0.24rem;
+          }
+
+          .modern-calendar__day {
+            min-height: 46px;
+            border-radius: 11px;
+          }
+
+          .modern-calendar__day span {
+            font-size: 0.82rem;
+          }
+
+          .modern-calendar__day small {
+            display: none;
+          }
+
+          .selected-date-banner {
+            align-items: flex-start;
+            flex-direction: column;
+            gap: 0.25rem;
+          }
+
+          .selected-date-banner strong {
+            text-align: left;
+          }
+        }
+
+        .booking-no-slots {
+          display: grid;
+          gap: 0.35rem;
+          padding: 1rem;
+          border: 1px dashed rgba(23, 23, 23, 0.22);
+          border-radius: 14px;
+          text-align: center;
+        }
+
+        .booking-no-slots span,
+        .booking-hours-note {
+          color: rgba(23, 23, 23, 0.65);
+          font-size: 0.88rem;
+        }
+
+        .booking-hours-note {
+          margin-top: 0.9rem;
+          line-height: 1.5;
+        }
+      `}</style>
+    </>
   );
 }
