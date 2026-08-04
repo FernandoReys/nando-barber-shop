@@ -11,17 +11,11 @@ const paymentSchema = z.object({
   appointmentId: z.string().trim().min(1, "Agendamento inválido."),
 });
 
-type ProfileRelation = {
-  full_name: string;
-};
-
+type ProfileRelation = { full_name: string };
 type BarberRelation = {
   profile: ProfileRelation | ProfileRelation[] | null;
 };
-
-type ServiceRelation = {
-  name: string;
-};
+type ServiceRelation = { name: string };
 
 type AppointmentRow = {
   id: string;
@@ -32,11 +26,7 @@ type AppointmentRow = {
 };
 
 function firstOrValue<T>(value: T | T[] | null): T | null {
-  if (Array.isArray(value)) {
-    return value[0] ?? null;
-  }
-
-  return value;
+  return Array.isArray(value) ? value[0] ?? null : value;
 }
 
 function getApplicationUrl(request: Request): string {
@@ -44,11 +34,21 @@ function getApplicationUrl(request: Request): string {
     ?.trim()
     .replace(/\/+$/, "");
 
-  if (configuredUrl) {
-    return new URL(configuredUrl).origin;
+  return configuredUrl
+    ? new URL(configuredUrl).origin
+    : new URL(request.url).origin;
+}
+
+function normalizeMercadoPagoError(error: unknown) {
+  if (error instanceof Error) {
+    return { name: error.name, message: error.message };
   }
 
-  return new URL(request.url).origin;
+  if (typeof error === "object" && error !== null) {
+    return error;
+  }
+
+  return { message: String(error) };
 }
 
 export async function POST(request: Request) {
@@ -57,7 +57,12 @@ export async function POST(request: Request) {
 
     if (!parsed.success) {
       return Response.json(
-        { error: "Dados de pagamento inválidos." },
+        {
+          error: "Dados de pagamento inválidos.",
+          details:
+            parsed.error.issues[0]?.message ??
+            "O código do agendamento não foi informado.",
+        },
         { status: 400 },
       );
     }
@@ -81,7 +86,7 @@ export async function POST(request: Request) {
 
     const { appointmentId } = parsed.data;
 
-    const { data, error } = await supabase
+    const { data, error: appointmentError } = await supabase
       .from("appointments")
       .select(
         `
@@ -97,8 +102,8 @@ export async function POST(request: Request) {
       .eq("id", appointmentId)
       .maybeSingle();
 
-    if (error) {
-      console.error("Erro ao consultar agendamento:", error);
+    if (appointmentError) {
+      console.error("Erro ao consultar o agendamento:", appointmentError);
 
       return Response.json(
         { error: "Não foi possível consultar o agendamento." },
@@ -136,10 +141,6 @@ export async function POST(request: Request) {
       );
     }
 
-    /*
-     * O pagamento pode ser criado imediatamente após o agendamento.
-     * Portanto, status "pending" e "confirmed" são aceitos.
-     */
     if (!["pending", "confirmed"].includes(appointment.status)) {
       return Response.json(
         { error: "Esse agendamento não está disponível para pagamento." },
@@ -157,37 +158,25 @@ export async function POST(request: Request) {
     const barberName = barberProfile?.full_name ?? "Barbeiro";
     const applicationUrl = getApplicationUrl(request);
 
-    const client = new MercadoPagoConfig({
+    const mercadoPagoClient = new MercadoPagoConfig({
       accessToken,
-      options: {
-        timeout: 10_000,
-        idempotencyKey: `deposit-${appointment.id}`,
-      },
+      options: { timeout: 10_000 },
     });
 
-    const preference = new Preference(client);
+    const preference = new Preference(mercadoPagoClient);
 
     const created = await preference.create({
       body: {
         external_reference: appointment.id,
-
         items: [
           {
             id: appointment.id,
             title: `Sinal - ${serviceName}`,
-            description: `Sinal do agendamento com ${barberName}`,
             quantity: 1,
             unit_price: DEPOSIT_AMOUNT_BRL,
             currency_id: DEPOSIT_CURRENCY,
           },
         ],
-
-        metadata: {
-          appointment_id: appointment.id,
-          payment_type: "booking_deposit",
-          deposit_amount: DEPOSIT_AMOUNT_BRL,
-        },
-
         back_urls: {
           success:
             `${applicationUrl}/agendar?pagamento=sucesso` +
@@ -199,22 +188,21 @@ export async function POST(request: Request) {
             `${applicationUrl}/agendar?pagamento=falhou` +
             `&agendamento=${encodeURIComponent(appointment.id)}`,
         },
-
         auto_return: "approved",
-        notification_url: `${applicationUrl}/api/payments/webhook`,
-
-        payment_methods: {
-          installments: 1,
-        },
-
-        statement_descriptor: "ELGELIO BARBER",
       },
     });
 
     const checkoutUrl =
-      created.init_point || created.sandbox_init_point;
+      created.init_point ?? created.sandbox_init_point;
 
     if (!checkoutUrl) {
+      console.error("Preferência criada sem URL de checkout:", {
+        preferenceId: created.id,
+        appointmentId: appointment.id,
+        serviceName,
+        barberName,
+      });
+
       return Response.json(
         { error: "O Mercado Pago não retornou o checkout." },
         { status: 502 },
@@ -231,21 +219,23 @@ export async function POST(request: Request) {
       },
       {
         status: 201,
-        headers: {
-          "Cache-Control": "no-store",
-        },
+        headers: { "Cache-Control": "no-store" },
       },
     );
   } catch (error) {
-    console.error("Erro ao criar preferência do Mercado Pago:", error);
+    const mercadoPagoError = normalizeMercadoPagoError(error);
+
+    console.error(
+      "Erro ao criar preferência do Mercado Pago:",
+      mercadoPagoError,
+    );
 
     return Response.json(
       {
         error: "Não foi possível preparar o pagamento do sinal.",
         details:
-          process.env.NODE_ENV === "development" &&
-          error instanceof Error
-            ? error.message
+          process.env.NODE_ENV === "development"
+            ? mercadoPagoError
             : undefined,
       },
       { status: 500 },
