@@ -180,6 +180,8 @@ export function BookingWizard() {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [appointmentId, setAppointmentId] = useState("");
+  const [paymentLoading, setPaymentLoading] = useState(false);
+  const [paymentError, setPaymentError] = useState("");
 
   useEffect(() => {
     const updateClock = () => setNow(new Date());
@@ -306,23 +308,90 @@ export function BookingWizard() {
     window.location.assign("/");
   }
 
+  async function payDeposit() {
+    if (!appointmentId) {
+      setPaymentError("O código do agendamento não foi encontrado.");
+      return;
+    }
+
+    setPaymentLoading(true);
+    setPaymentError("");
+
+    try {
+      const response = await fetch("/api/payments/create-preference", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          appointmentId,
+        }),
+      });
+
+      const responseText = await response.text();
+
+      let data: {
+        checkoutUrl?: string;
+        error?: string;
+        details?: string;
+      } = {};
+
+      if (responseText) {
+        try {
+          data = JSON.parse(responseText) as typeof data;
+        } catch {
+          throw new Error(
+            "O servidor retornou uma resposta inválida ao preparar o pagamento.",
+          );
+        }
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          data.details ||
+            data.error ||
+            "Não foi possível preparar o pagamento do sinal.",
+        );
+      }
+
+      if (!data.checkoutUrl) {
+        throw new Error(
+          "O Mercado Pago não retornou o link de pagamento.",
+        );
+      }
+
+      window.location.assign(data.checkoutUrl);
+    } catch (error) {
+      setPaymentError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível abrir o Mercado Pago.",
+      );
+    } finally {
+      setPaymentLoading(false);
+    }
+  }
+
   if (success) {
     const servicePrice = selectedService?.price ?? 0;
-    const remainingAmount = Math.max(0, servicePrice - DEPOSIT_AMOUNT_BRL);
+    const remainingAmount = Math.max(
+      0,
+      servicePrice - DEPOSIT_AMOUNT_BRL,
+    );
 
     return (
       <section className="booking-success">
         <span className="success-mark">✓</span>
 
         <p className="eyebrow eyebrow--dark">
-          <span /> Solicitação enviada
+          <span /> Horário reservado
         </p>
 
-        <h1>Agendamento solicitado!</h1>
+        <h1>Agendamento realizado!</h1>
 
         <p>
-          O barbeiro receberá sua solicitação e analisará a disponibilidade do
-          horário.
+          Para garantir definitivamente o horário, realize agora o pagamento
+          do sinal pelo Mercado Pago.
         </p>
 
         <div className="success-summary">
@@ -351,13 +420,13 @@ export function BookingWizard() {
 
         <div className="success-message" role="status">
           <div className="success-status">
-            <span aria-hidden="true">⏳</span>
+            <span aria-hidden="true">💳</span>
 
             <div>
-              <strong>Aguardando confirmação do barbeiro</strong>
+              <strong>Pagamento do sinal</strong>
               <p>
-                Quando o horário for aceito, você receberá uma mensagem no
-                WhatsApp com o link seguro do Mercado Pago.
+                O pagamento é feito diretamente no ambiente seguro do Mercado
+                Pago. Após a aprovação, o sinal ficará registrado no sistema.
               </p>
             </div>
           </div>
@@ -369,24 +438,33 @@ export function BookingWizard() {
             </div>
 
             <div>
-              <span>Restante a pagar na barbearia</span>
+              <span>Restante na barbearia</span>
               <strong>{formatCurrency(remainingAmount)}</strong>
             </div>
           </div>
 
           <p className="deposit-warning">
-            O horário será garantido somente após a confirmação do barbeiro e o
-            pagamento do sinal de <strong>R$ 10,00</strong>.
+            O horário ficará aguardando o pagamento do sinal de{" "}
+            <strong>R$ 10,00</strong>.
           </p>
+
+          {paymentError && (
+            <p className="payment-error" role="alert">
+              {paymentError}
+            </p>
+          )}
         </div>
 
         <div className="success-actions">
           <button
             className="button button--gold"
             type="button"
-            onClick={closeSuccessMessage}
+            onClick={payDeposit}
+            disabled={paymentLoading || !appointmentId}
           >
-            Concluir
+            {paymentLoading
+              ? "Abrindo Mercado Pago..."
+              : "Pagar sinal de R$ 10,00"}
           </button>
 
           <Link className="button button--outline-dark" href="/">
@@ -768,9 +846,9 @@ export function BookingWizard() {
           <strong>{formatCurrency(selectedService?.price || 0)}</strong>
         </div>
         <p className="summary-note">
-          Após enviar a solicitação, o barbeiro analisará o horário. Quando ela
-          for aprovada, você receberá no WhatsApp o link do Mercado Pago para
-          pagar o sinal de <strong>R$ 10,00</strong> e garantir a reserva.
+          Depois de criar o agendamento, você poderá pagar o sinal de{" "}
+          <strong>R$ 10,00</strong> pelo Mercado Pago. O restante será pago na
+          barbearia.
         </p>
       </aside>
       </div>
@@ -978,9 +1056,9 @@ export function BookingWizard() {
         .deposit-summary {
           display: grid;
           gap: 0.7rem;
-          margin-top: 0.85rem;
+          margin-top: 0.9rem;
           padding: 0.95rem;
-          border: 1px solid rgba(200, 155, 60, 0.34);
+          border: 1px solid rgba(200, 155, 60, 0.35);
           border-radius: 14px;
           background: #fff9ea;
         }
@@ -1012,6 +1090,16 @@ export function BookingWizard() {
           padding-top: 0.85rem;
           border-top: 1px dashed rgba(7, 73, 57, 0.2);
           font-size: 0.84rem;
+        }
+
+        .payment-error {
+          margin-top: 0.85rem !important;
+          padding: 0.8rem;
+          border: 1px solid rgba(163, 38, 38, 0.25);
+          border-radius: 12px;
+          color: #8e2020 !important;
+          background: rgba(163, 38, 38, 0.07);
+          font-weight: 700;
         }
 
 
@@ -1049,14 +1137,14 @@ export function BookingWizard() {
             text-align: left;
           }
 
+          .success-status {
+            grid-template-columns: 1fr;
+          }
+
           .deposit-summary div {
             align-items: flex-start;
             flex-direction: column;
             gap: 0.25rem;
-          }
-
-          .success-status {
-            grid-template-columns: 1fr;
           }
         }
 
