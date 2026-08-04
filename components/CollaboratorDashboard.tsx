@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   createDemoAppointments,
@@ -74,6 +74,25 @@ function formatTime(value: string) {
   }).format(new Date(value));
 }
 
+function formatShortDate(value: string) {
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+  }).format(new Date(value));
+}
+
+function nextAppointmentDateLabel(value: string) {
+  const appointmentDate = new Date(value);
+  const today = startOfDay(new Date());
+  const tomorrow = addDays(today, 1);
+  const appointmentKey = localDateKey(appointmentDate);
+
+  if (appointmentKey === localDateKey(today)) return "Hoje";
+  if (appointmentKey === localDateKey(tomorrow)) return "Amanhã";
+
+  return formatShortDate(value);
+}
+
 function statusLabel(status: AppointmentStatus) {
   return {
     pending: "Pendente",
@@ -116,6 +135,41 @@ export function CollaboratorDashboard() {
   const [demoMode, setDemoMode] = useState(false);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const soundEnabledRef = useRef(false);
+  const activeBarberIdRef = useRef("");
+
+  const playNotificationSound = useCallback(() => {
+    if (!soundEnabledRef.current) return;
+
+    const audio = new Audio("/sounds/novo-agendamento.mp3");
+    audio.volume = 0.8;
+    audio.play().catch((playError) => {
+      console.warn("O navegador bloqueou o som da notificação:", playError);
+    });
+  }, []);
+
+  async function toggleNotificationSound() {
+    const nextEnabled = !soundEnabledRef.current;
+
+    if (nextEnabled) {
+      try {
+        const audio = new Audio("/sounds/novo-agendamento.mp3");
+        audio.volume = 0.25;
+        await audio.play();
+        audio.pause();
+        audio.currentTime = 0;
+      } catch (playError) {
+        console.warn("Não foi possível ativar o som:", playError);
+        setToast("Não foi possível tocar o áudio. Verifique o arquivo em public/sounds.");
+        return;
+      }
+    }
+
+    soundEnabledRef.current = nextEnabled;
+    setSoundEnabled(nextEnabled);
+    setToast(nextEnabled ? "🔔 Notificações sonoras ativadas." : "🔕 Notificações sonoras desativadas.");
+  }
 
   const loadDashboard = useCallback(async () => {
     const supabase = getSupabaseBrowserClient();
@@ -127,6 +181,7 @@ export function CollaboratorDashboard() {
         role: "owner",
         avatar: "/images/barber-elgelio.webp",
       });
+      activeBarberIdRef.current = "";
       setDemoMode(true);
       setConnected(false);
       setLoading(false);
@@ -187,6 +242,8 @@ export function CollaboratorDashboard() {
       }
     }
 
+    activeBarberIdRef.current = barberId;
+
     const today = startOfDay(new Date());
     const rangeStart = addDays(today, -6);
     const rangeEnd = addDays(today, 15);
@@ -246,7 +303,21 @@ export function CollaboratorDashboard() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "appointments" },
-        () => void loadDashboard(),
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const newAppointment = payload.new as { barber_id?: string };
+            const activeBarberId = activeBarberIdRef.current;
+            const belongsToCurrentBarber =
+              !activeBarberId || newAppointment.barber_id === activeBarberId;
+
+            if (belongsToCurrentBarber) {
+              playNotificationSound();
+              setToast("🔔 Novo agendamento recebido!");
+            }
+          }
+
+          void loadDashboard();
+        },
       )
       .subscribe((status) => setConnected(status === "SUBSCRIBED"));
 
@@ -254,7 +325,7 @@ export function CollaboratorDashboard() {
       window.clearTimeout(initialLoad);
       void supabase.removeChannel(channel);
     };
-  }, [loadDashboard]);
+  }, [loadDashboard, playNotificationSound]);
 
   useEffect(() => {
     if (!toast) return;
@@ -270,17 +341,20 @@ export function CollaboratorDashboard() {
         localDateKey(new Date(appointment.startsAt)) === todayKey &&
         appointment.status !== "canceled",
     );
-    const nextAppointment = appointments
+    const upcomingAppointments = appointments
       .filter(
         (appointment) =>
           new Date(appointment.startsAt).getTime() >= now.getTime() &&
-          ["pending", "confirmed"].includes(appointment.status),
+          appointment.status !== "canceled",
       )
       .sort(
         (first, second) =>
           new Date(first.startsAt).getTime() -
           new Date(second.startsAt).getTime(),
-      )[0];
+      );
+    const nextAppointment = upcomingAppointments.find((appointment) =>
+      ["pending", "confirmed"].includes(appointment.status),
+    );
     const revenueToday = activeToday
       .filter((appointment) => appointment.paymentStatus === "paid")
       .reduce((total, appointment) => total + appointment.price, 0);
@@ -312,6 +386,7 @@ export function CollaboratorDashboard() {
 
     return {
       activeToday,
+      upcomingAppointments,
       nextAppointment,
       revenueToday,
       pendingToday,
@@ -515,7 +590,11 @@ export function CollaboratorDashboard() {
                 <strong>
                   {formatTime(dashboardData.nextAppointment.startsAt)}
                 </strong>
-                <span>Hoje</span>
+                <span>
+                  {nextAppointmentDateLabel(
+                    dashboardData.nextAppointment.startsAt,
+                  )}
+                </span>
               </div>
               <div className="next-client">
                 <span>
@@ -552,23 +631,38 @@ export function CollaboratorDashboard() {
         <div className="card-heading">
           <div>
             <p>Agenda ao vivo</p>
-            <h2>Atendimentos de hoje</h2>
+            <h2>Próximos agendamentos</h2>
           </div>
-          <button type="button" onClick={() => void loadDashboard()}>
-            Atualizar
-          </button>
+          <div className="agenda-heading-actions">
+            <button
+              type="button"
+              className={soundEnabled ? "sound-toggle is-enabled" : "sound-toggle"}
+              onClick={() => void toggleNotificationSound()}
+              aria-pressed={soundEnabled}
+              title={soundEnabled ? "Desativar som" : "Ativar som"}
+            >
+              {soundEnabled ? "🔔 Som ativado" : "🔕 Ativar som"}
+            </button>
+            <button type="button" onClick={() => void loadDashboard()}>
+              Atualizar
+            </button>
+          </div>
         </div>
 
-        {dashboardData.activeToday.length === 0 ? (
+        {dashboardData.upcomingAppointments.length === 0 ? (
           <div className="empty-state dashboard-empty">
-            Nenhum agendamento para hoje.
+            Nenhum agendamento futuro.
           </div>
         ) : (
           <div className="appointment-list">
-            {dashboardData.activeToday.map((appointment) => (
+            {dashboardData.upcomingAppointments.map((appointment) => (
               <div className="appointment-row" key={appointment.id}>
-                <time dateTime={appointment.startsAt}>
-                  {formatTime(appointment.startsAt)}
+                <time
+                  className="appointment-date-time"
+                  dateTime={appointment.startsAt}
+                >
+                  <small>{formatShortDate(appointment.startsAt)}</small>
+                  <strong>{formatTime(appointment.startsAt)}</strong>
                 </time>
                 <span className="client-avatar">
                   {appointment.customerName.charAt(0).toUpperCase()}
@@ -624,6 +718,56 @@ export function CollaboratorDashboard() {
           </div>
         )}
       </article>
+
+
+      <style jsx>{`
+        .agenda-heading-actions {
+          display: flex;
+          align-items: center;
+          justify-content: flex-end;
+          gap: 0.65rem;
+          flex-wrap: wrap;
+        }
+
+        .sound-toggle {
+          border: 1px solid rgba(7, 73, 57, 0.24);
+          background: rgba(7, 73, 57, 0.06);
+          color: #074939;
+        }
+
+        .sound-toggle.is-enabled {
+          border-color: #074939;
+          background: #074939;
+          color: #ffffff;
+        }
+
+        @media (max-width: 640px) {
+          .agenda-heading-actions {
+            width: 100%;
+            justify-content: flex-start;
+          }
+
+          .agenda-heading-actions button {
+            flex: 1 1 auto;
+          }
+        }
+        .appointment-date-time {
+          display: grid;
+          gap: 0.2rem;
+          min-width: 64px;
+        }
+
+        .appointment-date-time small {
+          color: rgba(23, 23, 23, 0.58);
+          font-size: 0.68rem;
+          font-weight: 700;
+        }
+
+        .appointment-date-time strong {
+          font: inherit;
+          font-weight: 800;
+        }
+      `}</style>
 
       {toast && (
         <div className="toast" role="status">

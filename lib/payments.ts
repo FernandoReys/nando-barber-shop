@@ -1,59 +1,142 @@
 import crypto from "node:crypto";
 
-export { DEPOSIT_AMOUNT_BRL, DEPOSIT_CURRENCY, isValidDepositAmount } from "@/lib/payment-constants";
+export {
+  DEPOSIT_AMOUNT_BRL,
+  DEPOSIT_CURRENCY,
+  isValidDepositAmount,
+} from "@/lib/payment-constants";
 
 type SignatureParts = {
-  ts: string | null;
-  hash: string | null;
+  timestamp: string | null;
+  signature: string | null;
 };
 
-function parseSignatureHeader(xSignature: string): SignatureParts {
-  const parts = xSignature.split(",");
-  let ts: string | null = null;
-  let hash: string | null = null;
+/**
+ * Extrai os valores do header:
+ *
+ * x-signature: ts=123456789,v1=abcdef...
+ */
+function parseSignatureHeader(
+  xSignature: string,
+): SignatureParts {
+  const result: SignatureParts = {
+    timestamp: null,
+    signature: null,
+  };
 
-  for (const part of parts) {
-    const [rawKey, rawValue] = part.split("=");
-    if (!rawKey || !rawValue) continue;
-    const key = rawKey.trim();
-    const value = rawValue.trim();
-    if (key === "ts") ts = value;
-    else if (key === "v1") hash = value;
+  for (const part of xSignature.split(",")) {
+    const separatorIndex = part.indexOf("=");
+
+    if (separatorIndex === -1) {
+      continue;
+    }
+
+    const key = part
+      .slice(0, separatorIndex)
+      .trim()
+      .toLowerCase();
+
+    const value = part
+      .slice(separatorIndex + 1)
+      .trim();
+
+    if (!value) {
+      continue;
+    }
+
+    if (key === "ts") {
+      result.timestamp = value;
+    }
+
+    if (key === "v1") {
+      result.signature = value;
+    }
   }
 
-  return { ts, hash };
+  return result;
 }
 
 /**
- * Valida a assinatura enviada pelo Mercado Pago no header `x-signature`
- * do webhook, conforme a documentação oficial:
- * https://www.mercadopago.com.br/developers/en/docs/your-integrations/notifications/webhooks
+ * Valida a assinatura enviada pelo Mercado Pago.
  *
- * Sem essa validação, qualquer pessoa poderia forjar uma chamada para
- * `/api/payments/webhook` dizendo "esse pagamento foi aprovado" sem
- * nunca ter pago nada.
+ * É necessário informar:
+ *
+ * - x-signature
+ * - x-request-id
+ * - data.id da notificação
+ * - assinatura secreta do webhook
+ *
+ * A assinatura secreta NÃO é o Access Token.
  */
 export function verifyMercadoPagoSignature(options: {
   xSignature: string | null;
   xRequestId: string | null;
   dataId: string | null;
-  secret: string;
+  secret: string | null | undefined;
 }): boolean {
-  const { xSignature, xRequestId, dataId, secret } = options;
-  if (!xSignature || !xRequestId || !dataId || !secret) return false;
+  const {
+    xSignature,
+    xRequestId,
+    dataId,
+    secret,
+  } = options;
 
-  const { ts, hash } = parseSignatureHeader(xSignature);
-  if (!ts || !hash) return false;
+  if (
+    !xSignature ||
+    !xRequestId ||
+    !dataId ||
+    !secret
+  ) {
+    return false;
+  }
 
-  const manifest = `id:${dataId.toLowerCase()};request-id:${xRequestId};ts:${ts};`;
-  const expectedHash = crypto
+  const {
+    timestamp,
+    signature,
+  } = parseSignatureHeader(xSignature);
+
+  if (!timestamp || !signature) {
+    return false;
+  }
+
+  /*
+   * O Mercado Pago orienta montar o manifesto nesta ordem:
+   *
+   * id:[data.id];
+   * request-id:[x-request-id];
+   * ts:[ts];
+   */
+  const manifest =
+    `id:${dataId.toLowerCase()};` +
+    `request-id:${xRequestId};` +
+    `ts:${timestamp};`;
+
+  const expectedSignature = crypto
     .createHmac("sha256", secret)
     .update(manifest)
-    .digest("hex");
+    .digest();
 
-  const expected = Buffer.from(expectedHash, "utf8");
-  const received = Buffer.from(hash, "utf8");
-  if (expected.length !== received.length) return false;
+  /*
+   * A assinatura v1 é recebida em hexadecimal.
+   */
+  if (!/^[a-f0-9]{64}$/i.test(signature)) {
+    return false;
+  }
 
-  return crypto.timingSafeEqual(expected, received);
+  const receivedSignature = Buffer.from(
+    signature,
+    "hex",
+  );
+
+  if (
+    expectedSignature.length !==
+    receivedSignature.length
+  ) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(
+    expectedSignature,
+    receivedSignature,
+  );
 }

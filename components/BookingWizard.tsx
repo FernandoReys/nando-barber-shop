@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { formatCurrency } from "@/lib/format";
 
+const DEPOSIT_AMOUNT_BRL = 10;
+
 type Contact = {
   name: string;
   phone: string;
@@ -305,41 +307,79 @@ export function BookingWizard() {
   }
 
   if (success) {
+    const servicePrice = selectedService?.price ?? 0;
+    const remainingAmount = Math.max(0, servicePrice - DEPOSIT_AMOUNT_BRL);
+
     return (
       <section className="booking-success">
         <span className="success-mark">✓</span>
+
         <p className="eyebrow eyebrow--dark">
-          <span /> Horário reservado
+          <span /> Solicitação enviada
         </p>
-        <h1>Agendamento realizado!</h1>
-        <p>Você receberá a confirmação e os lembretes no WhatsApp informado.</p>
+
+        <h1>Agendamento solicitado!</h1>
+
+        <p>
+          O barbeiro receberá sua solicitação e analisará a disponibilidade do
+          horário.
+        </p>
+
         <div className="success-summary">
           <div>
             <span>Serviço</span>
             <strong>{selectedService?.name}</strong>
           </div>
+
           <div>
             <span>Profissional</span>
             <strong>{selectedBarber?.name}</strong>
           </div>
+
           <div>
             <span>Data e horário</span>
             <strong>
               {date.split("-").reverse().join("/")} às {time}
             </strong>
           </div>
+
           <div>
             <span>Total do serviço</span>
-            <strong>{formatCurrency(selectedService?.price || 0)}</strong>
+            <strong>{formatCurrency(servicePrice)}</strong>
           </div>
         </div>
+
         <div className="success-message" role="status">
-          <strong>Seu horário foi reservado com sucesso.</strong>
-          <p>
-            A confirmação será enviada para o WhatsApp informado. O pagamento
-            online ainda está em configuração e não será cobrado neste momento.
+          <div className="success-status">
+            <span aria-hidden="true">⏳</span>
+
+            <div>
+              <strong>Aguardando confirmação do barbeiro</strong>
+              <p>
+                Quando o horário for aceito, você receberá uma mensagem no
+                WhatsApp com o link seguro do Mercado Pago.
+              </p>
+            </div>
+          </div>
+
+          <div className="deposit-summary">
+            <div>
+              <span>Sinal para garantir o horário</span>
+              <strong>{formatCurrency(DEPOSIT_AMOUNT_BRL)}</strong>
+            </div>
+
+            <div>
+              <span>Restante a pagar na barbearia</span>
+              <strong>{formatCurrency(remainingAmount)}</strong>
+            </div>
+          </div>
+
+          <p className="deposit-warning">
+            O horário será garantido somente após a confirmação do barbeiro e o
+            pagamento do sinal de <strong>R$ 10,00</strong>.
           </p>
         </div>
+
         <div className="success-actions">
           <button
             className="button button--gold"
@@ -348,10 +388,12 @@ export function BookingWizard() {
           >
             Concluir
           </button>
+
           <Link className="button button--outline-dark" href="/">
             Voltar ao início
           </Link>
         </div>
+
         <small>Código do agendamento: {appointmentId}</small>
       </section>
     );
@@ -726,8 +768,9 @@ export function BookingWizard() {
           <strong>{formatCurrency(selectedService?.price || 0)}</strong>
         </div>
         <p className="summary-note">
-          Após confirmar, a barbearia entrará em contato pelo WhatsApp para
-          validar o horário. O pagamento online será disponibilizado em breve.
+          Após enviar a solicitação, o barbeiro analisará o horário. Quando ela
+          for aprovada, você receberá no WhatsApp o link do Mercado Pago para
+          pagar o sinal de <strong>R$ 10,00</strong> e garantir a reserva.
         </p>
       </aside>
       </div>
@@ -910,6 +953,67 @@ export function BookingWizard() {
           line-height: 1.55;
         }
 
+        .success-status {
+          display: grid;
+          grid-template-columns: auto 1fr;
+          gap: 0.8rem;
+          align-items: flex-start;
+        }
+
+        .success-status > span {
+          display: grid;
+          width: 42px;
+          height: 42px;
+          place-items: center;
+          border-radius: 50%;
+          background: rgba(200, 155, 60, 0.16);
+          font-size: 1.15rem;
+        }
+
+        .success-status div {
+          display: grid;
+          gap: 0.35rem;
+        }
+
+        .deposit-summary {
+          display: grid;
+          gap: 0.7rem;
+          margin-top: 0.85rem;
+          padding: 0.95rem;
+          border: 1px solid rgba(200, 155, 60, 0.34);
+          border-radius: 14px;
+          background: #fff9ea;
+        }
+
+        .deposit-summary div {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 1rem;
+        }
+
+        .deposit-summary div + div {
+          padding-top: 0.7rem;
+          border-top: 1px solid rgba(108, 90, 53, 0.14);
+        }
+
+        .deposit-summary span {
+          color: #6c5a35;
+          font-size: 0.84rem;
+        }
+
+        .deposit-summary strong {
+          color: #171717;
+          white-space: nowrap;
+        }
+
+        .deposit-warning {
+          margin-top: 0.85rem !important;
+          padding-top: 0.85rem;
+          border-top: 1px dashed rgba(7, 73, 57, 0.2);
+          font-size: 0.84rem;
+        }
+
 
         @media (max-width: 640px) {
           .modern-calendar {
@@ -943,6 +1047,16 @@ export function BookingWizard() {
 
           .selected-date-banner strong {
             text-align: left;
+          }
+
+          .deposit-summary div {
+            align-items: flex-start;
+            flex-direction: column;
+            gap: 0.25rem;
+          }
+
+          .success-status {
+            grid-template-columns: 1fr;
           }
         }
 
